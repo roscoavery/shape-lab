@@ -211,6 +211,7 @@ function isMuseBearerPath(path: string): boolean {
     path.startsWith('/api/muse/chalkboards/') ||
     path === '/api/muse/lessons' ||
     path.startsWith('/api/muse/lessons/') ||
+    path === '/api/muse/calendar/events' ||
     path.startsWith('/api/muse/progress/')
   )
 }
