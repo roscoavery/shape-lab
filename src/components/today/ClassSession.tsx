@@ -411,23 +411,44 @@ function ClassRollCall({
         <ul className="mt-2 grid gap-2">
           {rows.map((a) => {
             const here = presentIds.has(a.id)
+            if (here) {
+              return (
+                <li key={a.id}>
+                  <div className="flex w-full items-center gap-3 rounded-2xl border border-[var(--accent)]/40 bg-[#102820] px-4 py-4 text-left text-[var(--accent)]">
+                    <AthleteAvatar athlete={a} size="md" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xl font-bold">{a.name}</span>
+                      <span className="text-sm font-medium opacity-80">
+                        Here tonight
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        removeClassAttendance(meeting.id, a.id)
+                        onChanged()
+                      }}
+                      className="shrink-0 rounded-xl bg-white/10 px-4 py-3 text-sm font-semibold text-white"
+                      aria-label={`Undo check-in for ${a.name}`}
+                    >
+                      Undo
+                    </button>
+                  </div>
+                </li>
+              )
+            }
             return (
               <li key={a.id}>
                 <button
                   type="button"
-                  disabled={here}
                   onClick={() => checkIn(a)}
-                  className={`flex w-full items-center gap-3 rounded-2xl px-4 py-4 text-left ${
-                    here
-                      ? 'border border-[var(--accent)]/40 bg-[#102820] text-[var(--accent)]'
-                      : 'bg-gradient-to-br from-[#5cf0c8] via-[#2dd4a8] to-[#147a62] text-[var(--on-accent)]'
-                  }`}
+                  className="flex w-full items-center gap-3 rounded-2xl bg-gradient-to-br from-[#5cf0c8] via-[#2dd4a8] to-[#147a62] px-4 py-4 text-left text-[var(--on-accent)]"
                 >
                   <AthleteAvatar athlete={a} size="md" />
                   <span className="min-w-0 flex-1">
                     <span className="block text-xl font-bold">{a.name}</span>
                     <span className="text-sm font-medium opacity-80">
-                      {here ? 'Here tonight' : "That's me"}
+                      {"That's me"}
                     </span>
                   </span>
                 </button>
