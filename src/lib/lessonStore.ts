@@ -348,6 +348,13 @@ function sessionStamp(s: LessonSession): string {
   return stamps.sort((a, b) => b.localeCompare(a))[0] || s.startedAt
 }
 
+/** Every live (not ended, not hidden) lesson for the coach, oldest first. */
+export function listLiveLessons(coachId: string): LessonSession[] {
+  return loadLessonSessions()
+    .filter((s) => s.coachId === coachId && !s.endedAt && !s.hiddenAt)
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+}
+
 export function findLiveLesson(coachId: string, athleteIds?: string[]): LessonSession | null {
   const live = loadLessonSessions().filter(
     (s) => s.coachId === coachId && !s.endedAt && !s.hiddenAt,

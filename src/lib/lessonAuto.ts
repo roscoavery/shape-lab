@@ -8,6 +8,7 @@ import {
 import { getSessionGlow } from './sessionGlow'
 import {
   findLiveLesson,
+  listLiveLessons,
   endLessonSession,
   getLessonSession,
   saveLessonSession,
@@ -84,17 +85,25 @@ export async function checkLessonAutoStart(
 }
 
 /**
- * Ends the coach's live calendar-linked lesson once its calendar end time
- * has passed. Returns the ended session id, or null.
+ * Ends every live calendar-linked lesson whose calendar end time has
+ * passed. Sweeping all of them matters: a stale lesson left live (app
+ * closed at its end time, or a hand-started lesson piled on top) used to
+ * block the next lesson's auto-start forever, because auto-end only ever
+ * looked at the newest live lesson. Hand-started lessons with no calendar
+ * end still end by hand. Returns the most recently started ended session
+ * id, or null when nothing ended.
  */
 export function checkLessonAutoEnd(coachId: string, now: Date = new Date()): string | null {
-  const live = findLiveLesson(coachId)
-  if (!live || !live.calendarEndAt) return null
-  const endMs = Date.parse(live.calendarEndAt)
-  if (!Number.isFinite(endMs)) return null
-  if (now.getTime() <= endMs) return null
-  const ended = endLessonSession(live.id)
-  return ended ? ended.id : null
+  let lastEndedId: string | null = null
+  for (const live of listLiveLessons(coachId)) {
+    if (!live.calendarEndAt) continue
+    const endMs = Date.parse(live.calendarEndAt)
+    if (!Number.isFinite(endMs)) continue
+    if (now.getTime() <= endMs) continue
+    const ended = endLessonSession(live.id)
+    if (ended) lastEndedId = ended.id
+  }
+  return lastEndedId
 }
 
 export type LessonEndWarning = {
