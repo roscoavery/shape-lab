@@ -12,7 +12,9 @@ import {
   setCalendarEventType,
   isNonLessonEventType,
   eventTypeLabel,
+  subscribeCalendarRefresh,
   syncCalendarNow,
+  syncCalendarThrottled,
   type CalendarEventType,
   type TodayCalendarEvent,
 } from '../../lib/calendarClient'
@@ -187,6 +189,7 @@ export function CalendarDesk({ coachId, athletes, onStartLesson, onAthletesChang
   const [selected, setSelected] = useState(() => new Date())
   const [view, setView] = useState<'month' | 'week' | 'day' | 'agenda'>('day')
   const [events, setEvents] = useState<TodayCalendarEvent[]>([])
+  const eventsRef = useRef<TodayCalendarEvent[]>([])
   const [loadError, setLoadError] = useState(false)
   const [needsAuth, setNeedsAuth] = useState(false)
   const [authChecked, setAuthChecked] = useState(false)
@@ -264,11 +267,7 @@ export function CalendarDesk({ coachId, athletes, onStartLesson, onAthletesChang
           }
         }
       }
-      try {
-        await syncCalendarNow()
-      } catch {
-        /* cached events still shown */
-      }
+      await syncCalendarThrottled()
       const from = new Date(cursor.getFullYear(), cursor.getMonth(), 1)
       from.setDate(from.getDate() - 7)
       const to = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 7)
@@ -278,18 +277,25 @@ export function CalendarDesk({ coachId, athletes, onStartLesson, onAthletesChang
         if (ok) {
           const retry = await fetchCalendarRange(from, to)
           setNeedsAuth(false)
+          eventsRef.current = retry.events
           setEvents(retry.events)
           return
         }
         setNeedsAuth(true)
+        eventsRef.current = []
         setEvents([])
         return
       }
       setNeedsAuth(false)
+      eventsRef.current = rows
       setEvents(rows)
     } catch {
-      setLoadError(true)
-      setEvents([])
+      // A background refresh that fails keeps the events already on
+      // screen. Only a first load with nothing to show reports an error.
+      if (eventsRef.current.length === 0) {
+        setLoadError(true)
+        setEvents([])
+      }
     } finally {
       setAuthChecked(true)
     }
@@ -298,6 +304,12 @@ export function CalendarDesk({ coachId, athletes, onStartLesson, onAthletesChang
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  // Refetch whenever a calendar sync lands, so new lessons appear on
+  // their own while the app stays open.
+  useEffect(() => subscribeCalendarRefresh(() => {
+    void refresh()
+  }), [refresh])
 
   const changeEventType = useCallback(
     (ev: TodayCalendarEvent, t: CalendarEventType | null) => {

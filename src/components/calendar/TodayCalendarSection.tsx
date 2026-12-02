@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Athlete } from '../../types'
 import {
   authorizeCalendarApi,
@@ -10,7 +10,8 @@ import {
   setCalendarEventType,
   isNonLessonEventType,
   eventTypeLabel,
-  syncCalendarNow,
+  subscribeCalendarRefresh,
+  syncCalendarThrottled,
   type CalendarEventType,
   type TodayCalendarEvent,
 } from '../../lib/calendarClient'
@@ -51,6 +52,7 @@ export function TodayCalendarSection({ coachId, athletes, onStartLesson }: Props
   const [openEventId, setOpenEventId] = useState<string | null>(null)
   const [plansTick, setPlansTick] = useState(0)
   const [taskInputs, setTaskInputs] = useState<Record<string, string>>({})
+  const eventsRef = useRef<TodayCalendarEvent[]>([])
   const dateKey = todayKey()
 
   useEffect(() => subscribeClassPlans(() => setPlansTick((n) => n + 1)), [])
@@ -81,35 +83,44 @@ export function TodayCalendarSection({ coachId, athletes, onStartLesson }: Props
           }
         }
       }
-      try {
-        await syncCalendarNow()
-      } catch {
-        /* cached events still shown */
-      }
+      await syncCalendarThrottled()
       const { events: rows, unauthorized } = await fetchTodayEvents()
       if (unauthorized) {
         const ok = await authorizeCalendarFromSession()
         if (ok) {
           const retry = await fetchTodayEvents()
           setNeedsAuth(false)
+          eventsRef.current = retry.events
           setEvents(retry.events)
           return
         }
         setNeedsAuth(true)
+        eventsRef.current = []
         setEvents([])
         return
       }
       setNeedsAuth(false)
+      eventsRef.current = rows
       setEvents(rows)
     } catch {
-      setLoadError(true)
-      setEvents([])
+      // A background refresh that fails keeps the events already on
+      // screen. Only a first load with nothing to show reports an error.
+      if (eventsRef.current.length === 0) {
+        setLoadError(true)
+        setEvents([])
+      }
     }
   }, [])
 
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  // Refetch whenever a calendar sync lands, so new lessons appear on
+  // their own while the app stays open.
+  useEffect(() => subscribeCalendarRefresh(() => {
+    void refresh()
+  }), [refresh])
 
   const changeEventType = useCallback(
     (ev: TodayCalendarEvent, t: CalendarEventType | null) => {

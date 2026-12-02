@@ -214,7 +214,7 @@ import {
   lessonNameList,
 } from './lib/lessonStore'
 import { linkAthleteToCoach } from './lib/coachLink'
-import { eventAthleteIds, linkLessonCalendarEvent, type TodayCalendarEvent } from './lib/calendarClient'
+import { eventAthleteIds, linkLessonCalendarEvent, pokeCalendar, syncCalendarThrottled, type TodayCalendarEvent } from './lib/calendarClient'
 import { hydrateCoachContent } from './lib/coachContentStore'
 import { hydrateSkillPaths } from './lib/skillPaths'
 import { hydrateChalkboards } from './lib/chalkboard'
@@ -665,6 +665,9 @@ export default function App() {
     if (authStatus !== 'in') return
     const run = () => {
       try {
+        // Keep the calendar live: pull fresh events (throttled) so new
+        // bookings show up and can auto-start without a manual sync.
+        void syncCalendarThrottled()
         const coach = activeProfileRef.current
         // Hydrate first: a client with a stale local copy (e.g. a phone that
         // was backgrounded through the scheduled start) must see the server's
@@ -704,13 +707,15 @@ export default function App() {
             } catch {
               /* never break the app over the lesson clock */
             }
-            void checkLessonAutoStart(coach.id)
-              .then((action) => {
-                if (action) void startLessonRef.current(action.athleteIds, null, action.calendar)
-              })
-              .catch(() => {
-                /* never break the app over auto-start */
-              })
+            void (async () => {
+              // Sync first (throttled, shared with the call above) so a
+              // lesson booked mid-day is visible to auto-start on time.
+              await syncCalendarThrottled()
+              const action = await checkLessonAutoStart(coach.id)
+              if (action) void startLessonRef.current(action.athleteIds, null, action.calendar)
+            })().catch(() => {
+              /* never break the app over auto-start */
+            })
             // School / camp / clinic: start the training session at its
             // calendar time, exactly like lessons. The session opens through
             // the open-training-session store, so Today picks it up whether
@@ -727,6 +732,22 @@ export default function App() {
     run()
     const id = window.setInterval(run, 60_000)
     return () => window.clearInterval(id)
+  }, [authStatus])
+
+  // When the app comes back to the front, refresh the calendar right away
+  // instead of waiting for the next minute tick.
+  useEffect(() => {
+    if (authStatus !== 'in') return
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') pokeCalendar()
+    }
+    const onFocus = () => pokeCalendar()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onFocus)
+    }
   }, [authStatus])
 
   const qualityThreshold =

@@ -9,7 +9,7 @@ import {
   setJackrabbitLogged,
   subscribeCoachHours,
 } from '../../lib/coachHours'
-import { fetchCalendarRange, type TodayCalendarEvent } from '../../lib/calendarClient'
+import { fetchCalendarRange, subscribeCalendarRefresh, type TodayCalendarEvent } from '../../lib/calendarClient'
 import { AthleteAvatar } from '../AthleteAvatar'
 import { parseAcuityNotes } from '../../lib/acuityNotes'
 import { classLabel, classMemberIds, getOffering, loadMeetings } from '../../lib/coachClasses'
@@ -361,6 +361,10 @@ export function CoachReminderBanners({
       cancelled = true
     }
   }, [tick])
+
+  // Refetch whenever a calendar sync lands, so reminders track new
+  // lessons on their own while the app stays open.
+  useEffect(() => subscribeCalendarRefresh(() => setTick((t) => t + 1)), [])
 
   const dismiss = (kind: string) => {
     dismissReminder(kind)

@@ -162,12 +162,82 @@ export async function updateCalendarSelection(
   if (!res.ok) throw new Error('Save failed')
 }
 
+/**
+ * Live calendar refresh bus. Views that show calendar events subscribe
+ * here and refetch whenever a sync lands or a poke asks them to, so new
+ * lessons appear on their own instead of waiting for a close and reopen.
+ */
+type CalendarRefreshListener = () => void
+const calendarRefreshListeners = new Set<CalendarRefreshListener>()
+
+export function subscribeCalendarRefresh(cb: CalendarRefreshListener): () => void {
+  calendarRefreshListeners.add(cb)
+  return () => {
+    calendarRefreshListeners.delete(cb)
+  }
+}
+
+export function notifyCalendarRefreshed() {
+  for (const cb of [...calendarRefreshListeners]) {
+    try {
+      cb()
+    } catch {
+      /* one view must not break the refresh for the others */
+    }
+  }
+}
+
+let lastCalendarSyncAtMs = 0
+let calendarSyncInFlight: Promise<boolean> | null = null
+
 export async function syncCalendarNow() {
   const res = await calendarFetch('/sync', { method: 'POST' })
   if (!res.ok) {
     const data = (await res.json()) as { error?: string }
     throw new Error(data.error ?? 'Sync failed')
   }
+  lastCalendarSyncAtMs = Date.now()
+  notifyCalendarRefreshed()
+}
+
+/**
+ * Sync the calendar if the last attempt is older than minGapMs. Concurrent
+ * callers share one in-flight sync. Never throws. Returns true when a sync
+ * ran and succeeded. Failures count as attempts, so a broken connection
+ * backs off instead of retrying every minute.
+ */
+export async function syncCalendarThrottled(minGapMs = 120_000): Promise<boolean> {
+  if (calendarSyncInFlight) return calendarSyncInFlight
+  if (Date.now() - lastCalendarSyncAtMs < minGapMs) return false
+  lastCalendarSyncAtMs = Date.now()
+  calendarSyncInFlight = (async () => {
+    try {
+      await syncCalendarNow()
+      return true
+    } catch {
+      return false
+    } finally {
+      calendarSyncInFlight = null
+    }
+  })()
+  return calendarSyncInFlight
+}
+
+/**
+ * Ask for fresh calendar data right now: sync if one is due, and always
+ * tell subscribed views to refetch, since another device may have synced
+ * newer events to the server already.
+ */
+export function pokeCalendar() {
+  void syncCalendarThrottled().then((synced) => {
+    if (!synced) notifyCalendarRefreshed()
+  })
+}
+
+/** Test helper: forget the last sync time and any in-flight sync. */
+export function resetCalendarSyncForTests() {
+  lastCalendarSyncAtMs = 0
+  calendarSyncInFlight = null
 }
 
 export async function disconnectCalendar() {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Athlete } from '../../types'
 import type { CoachClassOffering } from '../../lib/coachClasses'
 import { closedDaysSummary, isClosedDay, loadClosedDays, loadOfferingsForCoach, loadUpcomingClosedDays, markClosedDay, markClosedDaysRange, subscribeCoachClasses, summarizeAttendance, unmarkClosedDay, WEEKDAYS } from '../../lib/coachClasses'
-import { eventAthleteIds, fetchTodayEvents, hasCalendarApiToken, authorizeCalendarFromSession, matchCalendarEvent, setCalendarEventType, eventTypeLabel, isNonLessonEventType, type CalendarEventType, type TodayCalendarEvent } from '../../lib/calendarClient'
+import { eventAthleteIds, fetchTodayEvents, hasCalendarApiToken, authorizeCalendarFromSession, matchCalendarEvent, setCalendarEventType, eventTypeLabel, isNonLessonEventType, subscribeCalendarRefresh, type CalendarEventType, type TodayCalendarEvent } from '../../lib/calendarClient'
 import { EventAthletePicker } from '../calendar/EventAthletePicker'
 import { EventTypePicker } from '../calendar/EventTypePicker'
 import { classifySessionEvent } from '../../lib/sessionGlow'
@@ -118,6 +118,12 @@ export function MorningBrief({ coach, athletes, onOpenChecklist, onViewProfile }
   useEffect(() => {
     void refreshEvents()
   }, [refreshEvents])
+
+  // Refetch whenever a calendar sync lands, so new lessons appear in
+  // the brief on their own while the app stays open.
+  useEffect(() => subscribeCalendarRefresh(() => {
+    void refreshEvents()
+  }), [refreshEvents])
 
   const openPicker = (ev: TodayCalendarEvent) => {
     setPickEvent(ev)
