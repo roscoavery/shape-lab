@@ -708,8 +708,21 @@ export default function App() {
               /* never break the app over the lesson clock */
             }
             void (async () => {
-              // Sync first (throttled, shared with the call above) so a
-              // lesson booked mid-day is visible to auto-start on time.
+              // Check right away, before the calendar sync: when the app
+              // opens mid-lesson (it was closed at the start time), the
+              // lesson should already be live by the time he looks, not
+              // after a sync round-trip he can beat with his own tap.
+              // Hydrate first so a stale local copy sees the server's
+              // live session instead of starting a duplicate.
+              await hydrateLessons()
+              const first = await checkLessonAutoStart(coach.id)
+              if (first) {
+                void startLessonRef.current(first.athleteIds, null, first.calendar)
+                return
+              }
+              // Sync (throttled, shared with the call above) so a lesson
+              // booked mid-day is visible to auto-start on time, then
+              // check again against the fresh events.
               await syncCalendarThrottled()
               const action = await checkLessonAutoStart(coach.id)
               if (action) void startLessonRef.current(action.athleteIds, null, action.calendar)
@@ -731,7 +744,20 @@ export default function App() {
     }
     run()
     const id = window.setInterval(run, 60_000)
-    return () => window.clearInterval(id)
+    // Coming back to the front runs the clock right away: a lesson whose
+    // start passed while the app was backgrounded starts on return
+    // instead of waiting for the next minute tick.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') run()
+    }
+    const onFocus = () => run()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onFocus)
+    }
   }, [authStatus])
 
   // When the app comes back to the front, refresh the calendar right away

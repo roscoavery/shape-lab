@@ -256,4 +256,28 @@ describe('checkLessonAutoEnd sweep', () => {
     assert.deepEqual(start?.athleteIds, ['ath_collins'])
     assert.equal(start?.calendar.eventId, 'evt_collins')
   })
+
+  it('starts a lesson already in progress when the app opens mid-lesson', async () => {
+    dueEvents.push({
+      id: 'evt_ashley',
+      title: 'Ashley Foegelle private lesson',
+      startAt: '2026-11-28T10:00:00',
+      endAt: '2026-11-28T11:00:00',
+      timeZone: 'America/Chicago',
+      location: 'TumbleSmart',
+      status: 'confirmed',
+      matchedAthleteId: 'ath_ashley',
+      matchStatus: 'matched',
+      providerCalendarId: 'cal_1',
+      lessonLinks: [],
+    })
+    // App was closed at 10:00 and opened at 10:12: the lesson is in
+    // progress and should start now, not wait for a tap.
+    const start = await checkLessonAutoStart(COACH, new Date('2026-11-28T10:12:00'))
+    assert.equal(start?.kind, 'start')
+    assert.deepEqual(start?.athleteIds, ['ath_ashley'])
+    assert.equal(start?.calendar.eventId, 'evt_ashley')
+    // After the calendar end the window is closed: no late start.
+    assert.equal(await checkLessonAutoStart(COACH, new Date('2026-11-28T11:05:00')), null)
+  })
 })
