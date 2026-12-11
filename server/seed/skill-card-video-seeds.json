@@ -140,6 +140,11 @@
       "who": "Seneka Erickson",
       "url": "https://www.instagram.com/reel/DeNq6L1ggGn/",
       "watchFor": "Front handspring through to front full to triple."
+    },
+    {
+      "who": "Matias Belintende",
+      "url": "https://www.instagram.com/reel/DgOUQwuxJ9L/",
+      "creator": "matiasbelintende"
     }
   ],
   "skl_whips": [
@@ -147,6 +152,41 @@
       "who": "Elliot Helms",
       "url": "https://www.instagram.com/p/DePyWLHS59T/",
       "watchFor": "Whip backs from rear view."
+    }
+  ],
+  "barani": [
+    {
+      "who": "Matias Belintende",
+      "url": "https://www.instagram.com/reel/DgOUQwuxJ9L/",
+      "creator": "matiasbelintende"
+    }
+  ],
+  "full": [
+    {
+      "who": "Matias Belintende",
+      "url": "https://www.instagram.com/reel/DgOUQwuxJ9L/",
+      "creator": "matiasbelintende"
+    }
+  ],
+  "front-15": [
+    {
+      "who": "Matias Belintende",
+      "url": "https://www.instagram.com/reel/DgOUQwuxJ9L/",
+      "creator": "matiasbelintende"
+    }
+  ],
+  "double-full": [
+    {
+      "who": "Matias Belintende",
+      "url": "https://www.instagram.com/reel/DgOUQwuxJ9L/",
+      "creator": "matiasbelintende"
+    }
+  ],
+  "skl_front_25": [
+    {
+      "who": "Matias Belintende",
+      "url": "https://www.instagram.com/reel/DgOUQwuxJ9L/",
+      "creator": "matiasbelintende"
     }
   ]
 }
