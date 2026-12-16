@@ -253,11 +253,13 @@ function VideoWorkbenchInner({
     wasPlaying: boolean
     scrubAnchorX: number
     scrubAnchorT: number
+    lastX: number
     pointerId: number
     /** True when the pointer went down on the video element itself. */
     onVideo: boolean
   } | null>(null)
 
+  const scrubBarWasPlayingRef = useRef(false)
   const HOLD_MS = 400
   /** Minimum vertical travel (px) for a swipe to count as clip navigation. */
   const SWIPE_MIN_DY = 48
@@ -281,6 +283,7 @@ function VideoWorkbenchInner({
         wasPlaying: v ? !v.paused : false,
         scrubAnchorX: e.clientX,
         scrubAnchorT: v ? v.currentTime : 0,
+        lastX: e.clientX,
         pointerId: e.pointerId,
         onVideo: target?.closest('video') != null,
       }
@@ -299,13 +302,15 @@ function VideoWorkbenchInner({
         }
         const vv = videoRef.current
         if (vv) {
-          // Anchor the scrub to the playhead at the moment the hold engages.
-          gg.scrubAnchorX = e.clientX
-          gg.scrubAnchorT = vv.currentTime
+          // Pause first, then anchor: scrubbing a playing video fights
+          // playback, and anchoring to the touch-down x (not where the
+          // thumb drifted during the 400ms) makes the first drag jump.
           if (!vv.paused) {
             vv.pause()
             setPlaying(false)
           }
+          gg.scrubAnchorX = gg.lastX
+          gg.scrubAnchorT = vv.currentTime
         }
       }, HOLD_MS)
       if (tapTogglesChrome) tapStartRef.current = { x: e.clientX, y: e.clientY, t: Date.now() }
@@ -313,9 +318,34 @@ function VideoWorkbenchInner({
     [tapTogglesChrome],
   )
 
+  // Coalesced seeking: iOS drops/queues rapid currentTime sets, so the
+  // picture lags behind the thumb. Keep only the latest target and apply
+  // it once per frame, preferring fastSeek for scrubbing.
+  const scrubSeekRef = useRef<{ raf: number; target: number | null }>({
+    raf: 0,
+    target: null,
+  })
+  const queueScrubSeek = useCallback((t: number) => {
+    const q = scrubSeekRef.current
+    q.target = t
+    if (q.raf) return
+    q.raf = requestAnimationFrame(() => {
+      q.raf = 0
+      const v = videoRef.current
+      if (!v || q.target == null) return
+      const target = q.target
+      q.target = null
+      if (Math.abs(v.currentTime - target) < 0.01) return
+      const fast = (v as HTMLVideoElement & { fastSeek?: (t: number) => void }).fastSeek
+      if (typeof fast === 'function') fast.call(v, target)
+      else v.currentTime = target
+    })
+  }, [])
+
   const onGestureMove = useCallback((e: PointerEvent) => {
     const g = gestureRef.current
     if (!g || e.pointerId !== g.pointerId) return
+    g.lastX = e.clientX
     const moved = Math.hypot(e.clientX - g.x, e.clientY - g.y)
     if (!g.holding) {
       // Before the hold engages, a real swipe cancels it (it's a scroll, not a hold).
@@ -333,12 +363,12 @@ function VideoWorkbenchInner({
       const t = g.scrubAnchorT + ((e.clientX - g.scrubAnchorX) / w) * v.duration
       const clamped = Math.max(0, Math.min(v.duration, t))
       const oldTime = v.currentTime
-      v.currentTime = clamped
+      queueScrubSeek(clamped)
       // Notify parent so a linked video can follow directly (no seeked lag).
       onScrubRef.current?.(oldTime, clamped)
     }
     e.preventDefault()
-  }, [])
+  }, [queueScrubSeek])
 
   const onGestureUp = useCallback(
     (e: PointerEvent) => {
@@ -802,7 +832,26 @@ function VideoWorkbenchInner({
         step={0.01}
         value={Math.min(Math.max(0, time - windowStart), windowLen)}
         onChange={(e) => seek(windowStart + Number(e.target.value))}
-        onPointerDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => {
+          e.stopPropagation()
+          const v = videoRef.current
+          scrubBarWasPlayingRef.current = v ? !v.paused : false
+          if (v && !v.paused) {
+            v.pause()
+            setPlaying(false)
+          }
+        }}
+        onPointerUp={(e) => {
+          e.stopPropagation()
+          if (scrubBarWasPlayingRef.current) {
+            const v = videoRef.current
+            if (v) {
+              void v.play()
+              setPlaying(true)
+            }
+            scrubBarWasPlayingRef.current = false
+          }
+        }}
         className="w-full accent-[var(--accent)]"
         aria-label="Scrub video"
       />
