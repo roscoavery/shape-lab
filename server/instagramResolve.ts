@@ -717,10 +717,38 @@ async function htmlPostedBy(pageUrl: string): Promise<string | null> {
 }
 
 /** Who originally posted the public clip — URL, yt-dlp channel, oEmbed, or the page. */
+/**
+ * Instagram share-sheet links (instagram.com/share/<token>) carry an opaque
+ * token, not the post shortcode. Parsing the token as a shortcode makes every
+ * downstream lookup miss, which is the "Could not get a playable file" error.
+ * Follow the redirect once to the canonical /p/ or /reel/ URL first.
+ */
+async function expandIgShareUrl(rawUrl: string): Promise<string> {
+  if (!/instagr(?:am\.com|\.am)\/share\/(?!(?:p|reel|reels|tv)\/)[A-Za-z0-9_-]+/i.test(rawUrl)) {
+    return rawUrl
+  }
+  try {
+    const res = await fetch(rawUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      // Desktop UA gets a 200 login wall here; a mobile UA gets the 302.
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15',
+      },
+    })
+    const loc = res.headers.get('location')
+    if (loc && parseInstagramUrl(loc)) return loc
+  } catch {
+    /* fall through with the original URL */
+  }
+  return rawUrl
+}
+
 export async function lookupPostedBy(rawUrl: string): Promise<string | null> {
   const fromUrl = postedByFromUrl(rawUrl)
   if (fromUrl) return fromUrl
-  const pageUrl = canonicalSocialUrl(rawUrl)
+  const pageUrl = canonicalSocialUrl(await expandIgShareUrl(rawUrl))
   const igHandle = parseInstagramUrl(pageUrl)
   if (igHandle && igPostedBy.get(igHandle.code)) return igPostedBy.get(igHandle.code) ?? null
   const hit = cache.get(pageUrl)
@@ -750,7 +778,7 @@ export async function resolveSocialSlides(rawUrl: string): Promise<{
   postedBy?: string | null
 } | null> {
   if (!isResolvableVideoUrl(rawUrl)) return null
-  const pageUrl = canonicalSocialUrl(rawUrl)
+  const pageUrl = canonicalSocialUrl(await expandIgShareUrl(rawUrl))
   const hit = cache.get(pageUrl)
   if (hit && Date.now() - hit.at < CACHE_MS && hit.slides.length > 0) {
     return { url: hit.url, slides: hit.slides, postedBy: hit.postedBy }
