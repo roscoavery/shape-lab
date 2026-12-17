@@ -1147,9 +1147,75 @@ async function handleMuseCalendarEvents(
   return true
 }
 
+/**
+ * Create a chalkboard (build 1280). Lesson clips belong on the athlete's own
+ * board, and until now only the app could create one, so a clip sent ahead of
+ * a lesson had nowhere athlete-scoped to land. Athlete scope dedupes: asking
+ * again returns the existing board instead of making a second one.
+ */
+async function handleChalkboardCreate(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<boolean> {
+  const verified = await authed(req, res, 'chalkboards:write')
+  if (!verified) return true
+  const body = await readJsonBody(req)
+  if (!body) {
+    sendJson(res, 400, { error: 'Send JSON with a name and an athleteId or offeringId.' })
+    return true
+  }
+  const name = textField(body, 'name', 160) || 'Chalkboard'
+  const athleteId = textField(body, 'athleteId', 120)
+  const scopeField = textField(body, 'scope', 40)
+  const scope =
+    scopeField === 'athlete' || scopeField === 'library' || scopeField === 'type' || scopeField === 'time'
+      ? scopeField
+      : athleteId
+        ? 'athlete'
+        : 'library'
+  const file = await readChalkboardsFile()
+  const boards = chalkboardBoards(file)
+  if (scope === 'athlete' && athleteId) {
+    const existing = boards.find(
+      (b) => b.scope === 'athlete' && (b.athleteId === athleteId || b.offeringId === `athlete:${athleteId}`),
+    )
+    if (existing) {
+      sendJson(res, 200, { board: boardSummary(existing), existing: true })
+      await verified.touch()
+      return true
+    }
+  }
+  const creator = await keyCreator(verified.key)
+  const id = `chb_${randomBytes(8).toString('hex')}`
+  const offeringId =
+    scope === 'athlete' && athleteId
+      ? `athlete:${athleteId}`
+      : scope === 'library'
+        ? `library:${id}`
+        : textField(body, 'offeringId', 200) || `library:${id}`
+  const now = new Date().toISOString()
+  const board: ChalkboardRow = {
+    id,
+    offeringId,
+    name,
+    scope,
+    ...(athleteId ? { athleteId } : {}),
+    active: true,
+    createdById: creator.rosterProfileId ?? creator.accountId ?? 'muse',
+    createdAt: now,
+    updatedAt: now,
+    items: [],
+  }
+  await writeChalkboardsFile({ ...file, boards: [board, ...boards] })
+  await verified.touch()
+  sendJson(res, 201, { board: boardSummary(board) })
+  return true
+}
+
 async function handleChalkboardsList(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  if (req.method === 'POST') return handleChalkboardCreate(req, res)
   if (req.method !== 'GET') {
-    sendJson(res, 405, { error: 'Use GET' })
+    sendJson(res, 405, { error: 'Use GET or POST' })
     return true
   }
   const verified = await authed(req, res, 'chalkboards:read')
